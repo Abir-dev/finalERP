@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
+import { emitEntityUpdate, notifyRoles } from '../websocket/realtimeEvents';
 
 export const purchaseOrderController = {
   // Purchase Orders
@@ -67,6 +68,20 @@ export const purchaseOrderController = {
         data,
         include: { items: true, paymentSchedule: true, taxesAndCharges: true, GRN: true, Vendor: true } 
       });
+
+      emitEntityUpdate('purchase-orders', 'created', {
+        entityId: po.id,
+        data: po,
+        actorId: req.user?.id,
+      });
+
+      await notifyRoles(
+        ['accounts', 'store', 'admin', 'md'],
+        'material',
+        `New Purchase Order ${po.poNumber} created for ₹${po.grandTotal}.`,
+        req.user?.id
+      );
+
       res.status(201).json(po);
     } catch (error) {
       logger.error("Error:", error);
@@ -208,6 +223,13 @@ export const purchaseOrderController = {
         data,
         include: { items: true, paymentSchedule: true, taxesAndCharges: true, GRN: true, Vendor: true }
       });
+
+      emitEntityUpdate('purchase-orders', 'updated', {
+        entityId: po.id,
+        data: po,
+        actorId: req.user?.id,
+      });
+
       res.json(po);
     } catch (error) {
       logger.error("Error updating purchase order:", error);
@@ -220,6 +242,10 @@ export const purchaseOrderController = {
   async deletePurchaseOrder(req: Request, res: Response) {
     try {
       await prisma.purchaseOrder.delete({ where: { id: req.params.id } });
+      emitEntityUpdate('purchase-orders', 'deleted', {
+        entityId: req.params.id,
+        actorId: req.user?.id,
+      });
       res.status(204).end();
     } catch (error) {
       logger.error("Error:", error);
@@ -383,6 +409,24 @@ export const purchaseOrderController = {
         data: req.body,
         include: { purchaseOrder: true }
       });
+
+      emitEntityUpdate('grn', 'created', {
+        entityId: grn.id,
+        data: grn,
+        actorId: req.user?.id,
+      });
+      emitEntityUpdate('purchase-orders', 'updated', {
+        entityId: grn.poId,
+        actorId: req.user?.id,
+      });
+
+      await notifyRoles(
+        ['accounts', 'store', 'admin'],
+        'material',
+        `New GRN recorded for Purchase Order ${grn.purchaseOrder?.poNumber || grn.poId}.`,
+        req.user?.id
+      );
+
       res.status(201).json(grn);
     } catch (error) {
       logger.error("Error:", error);

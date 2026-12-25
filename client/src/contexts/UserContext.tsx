@@ -367,6 +367,23 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   // Initialize auth on mount
   useEffect(() => {
+    const interceptorId = axios.interceptors.response.use(
+      (response) => response,
+      (error) => {
+        if (
+          error?.response?.status === 401 &&
+          error?.response?.data?.code === "SESSION_EXPIRED"
+        ) {
+          window.dispatchEvent(
+            new CustomEvent("erp:session-expired", {
+              detail: { reason: "inactivity" },
+            })
+          );
+        }
+        return Promise.reject(error);
+      }
+    );
+
     mountedRef.current = true;
     const initializeAuth = async () => {
       dispatch({ type: "SET_LOADING", payload: true });
@@ -387,6 +404,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
     };
     initializeAuth();
     return () => {
+      axios.interceptors.response.eject(interceptorId);
       mountedRef.current = false;
       stopProfileChecking();
     };

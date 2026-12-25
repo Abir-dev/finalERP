@@ -1,8 +1,15 @@
 import { Request, Response, NextFunction } from "express";
 import * as jwt from "jsonwebtoken";
 import prisma from "../config/prisma";
+import { JWT_SECRET } from "../config/jwt";
+import { sessionService } from "../services/sessionService";
 
-const JWT_SECRET = process.env.JWT_SECRET || "your_jwt_secret";
+const PASSIVE_PATHS = new Set([
+  "/api/auth/profile",
+  "/api/auth/session-status",
+  "/api/auth/session-settings",
+  "/api/auth/logout",
+]);
 
 export const authenticateUser = async (
   req: Request,
@@ -12,43 +19,51 @@ export const authenticateUser = async (
   try {
     const authHeader = req.headers.authorization;
     if (!authHeader) {
-      console.log("No authorization header provided");
       res.status(401).json({ error: "No authorization header" });
       return;
     }
 
     if (!authHeader.startsWith("Bearer ")) {
-      console.log("Invalid authorization header format");
       res.status(401).json({ error: "Invalid authorization header format" });
       return;
     }
 
     const token = authHeader.split(" ")[1];
-    console.log("Verifying token:", token.substring(0, 10) + "...");
 
-    let payload;
+    let payload: any;
     try {
       payload = jwt.verify(token, JWT_SECRET);
     } catch (err) {
-      console.error("Token verification error:", err);
       return res.status(401).json({ error: "Invalid token" });
     }
 
-    // payload should have user id
     const userId = typeof payload === "object" && payload.id ? payload.id : null;
     if (!userId) {
-      console.log("No user id in token payload");
       return res.status(401).json({ error: "Invalid token payload" });
     }
 
-    // Fetch user from database
+    const sid = typeof payload === "object" && payload.sid ? String(payload.sid) : undefined;
+    if (sid) {
+      const session = await sessionService.getSession(sid);
+      if (!session) {
+        return res.status(401).json({
+          error: "Session expired due to inactivity",
+          code: "SESSION_EXPIRED",
+        });
+      }
+      req.sessionId = sid;
+
+      const requestPath = (req.originalUrl || "").split("?")[0];
+      if (!PASSIVE_PATHS.has(requestPath) && !requestPath.startsWith("/api/notifications")) {
+        void sessionService.touchSession(sid);
+      }
+    }
+
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
-      console.log("No user found for token");
       return res.status(401).json({ error: "User not found" });
     }
 
-    // Attach user to request
     req.user = user;
     next();
   } catch (error) {

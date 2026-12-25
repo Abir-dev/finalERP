@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { adminController } from '../controllers/adminController';
 import { authenticateUser } from '../middleware/auth';
 import { checkRole } from '../middleware/rbac';
-import { validateAdminRegistration } from '../middleware/validation';
+import { validateAdminPasswordChange, validateAdminRegistration } from '../middleware/validation';
 
 const router = Router();
 
@@ -16,6 +16,35 @@ router.post(
   checkRole('admin'),
   validateAdminRegistration,
   adminController.createUser
+);
+
+router.put(
+  '/users/:userId/password',
+  authenticateUser,
+  checkRole('admin'),
+  validateAdminPasswordChange,
+  adminController.changeUserPassword
+);
+
+router.post(
+  '/users/:userId/force-logout',
+  authenticateUser,
+  checkRole('admin'),
+  adminController.forceLogoutUser
+);
+
+router.get(
+  '/session-settings',
+  authenticateUser,
+  checkRole('admin'),
+  adminController.getSessionSettings
+);
+
+router.put(
+  '/session-settings',
+  authenticateUser,
+  checkRole('admin'),
+  adminController.updateSessionSettings
 );
 
 export default router; 

@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
+import { emitEntityUpdate, notifyRoles } from '../websocket/realtimeEvents';
 
 export const warehouseController = {
   async createWarehouse(req: Request, res: Response) {
@@ -17,6 +18,20 @@ export const warehouseController = {
           createdBy: true
         }
       });
+
+      emitEntityUpdate('warehouse', 'created', {
+        entityId: warehouse.id,
+        data: warehouse,
+        actorId: req.user?.id || (userId as string),
+      });
+
+      if (warehouse.quantity <= warehouse.safetyStock) {
+        await notifyRoles(
+          ['warehouse', 'store', 'admin'],
+          'material',
+          `Warehouse low stock alert: ${warehouse.itemName} at ${warehouse.location} has ${warehouse.quantity} ${warehouse.unit}.`
+        );
+      }
 
       res.status(201).json(warehouse);
     } catch (error) {
@@ -112,6 +127,20 @@ export const warehouseController = {
         }
       });
 
+      emitEntityUpdate('warehouse', 'updated', {
+        entityId: warehouse.id,
+        data: warehouse,
+        actorId: req.user?.id,
+      });
+
+      if (warehouse.quantity <= warehouse.safetyStock) {
+        await notifyRoles(
+          ['warehouse', 'store', 'admin'],
+          'material',
+          `Warehouse low stock alert: ${warehouse.itemName} at ${warehouse.location} is at ${warehouse.quantity} ${warehouse.unit}.`
+        );
+      }
+
       res.json(warehouse);
     } catch (error) {
       logger.error("Error:", error);
@@ -136,6 +165,11 @@ export const warehouseController = {
 
       await prisma.warehouse.delete({
         where: { id }
+      });
+
+      emitEntityUpdate('warehouse', 'deleted', {
+        entityId: id,
+        actorId: req.user?.id,
       });
 
       res.json({ message: "Warehouse deleted successfully" });

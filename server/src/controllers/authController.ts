@@ -1,5 +1,10 @@
 import { Request, Response } from "express";
+import * as jwt from "jsonwebtoken";
 import { prismaUserService } from "../services/prismaUserService";
+import { sessionService } from "../services/sessionService";
+import { JWT_SECRET } from "../config/jwt";
+import { emitEntityUpdate } from "../websocket/realtimeEvents";
+import prisma from "../config/prisma";
 import { UserRole } from "../utils/constants";
 import logger from "../logger/logger";
 
@@ -247,30 +252,97 @@ export const authController = {
 
   async logout(req: Request, res: Response) {
     try {
-      // Clear cookie if using cookie-based auth
       res.clearCookie('token');
-      // For stateless JWT, just return success message
-      // Set user status to inactive if possible
       const authHeader = req.headers.authorization;
       if (authHeader && authHeader.startsWith('Bearer ')) {
         const token = authHeader.split(' ')[1];
-        let payload;
+        let payload: any;
         try {
-          payload = require('jsonwebtoken').verify(token, process.env.JWT_SECRET || 'changeme');
-        } catch (err) {
+          payload = jwt.verify(token, JWT_SECRET);
+        } catch {
           // Ignore token errors
         }
-        if (payload && payload.id) {
-          // Update user status to inactive
-          await require('../config/prisma').default.user.update({
+        if (payload?.sid) {
+          await sessionService.destroySession(String(payload.sid), 'logout');
+        } else if (payload?.id) {
+          await prisma.user.update({
             where: { id: payload.id },
             data: { status: 'inactive' },
+          });
+          emitEntityUpdate('users', 'status_changed', {
+            entityId: payload.id,
+            data: { userId: payload.id, status: 'inactive', liveStatus: 'offline', activeSessions: 0 },
           });
         }
       }
       res.status(200).json({ message: "User logged out successfully" });
     } catch (error) {
       logger.error("Error:", error);
+      res.status(500).json({
+        message: "Internal server error",
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  },
+
+  async heartbeat(req: Request, res: Response) {
+    try {
+      if (!req.user?.id) {
+        return res.status(401).json({ error: "User not authenticated" });
+      }
+
+      const confirmActive = Boolean(req.body?.confirmActive);
+      const settings = await sessionService.getSettings();
+
+      if (req.sessionId) {
+        const updated = await sessionService.touchSession(req.sessionId, { confirmActive });
+        if (!updated) {
+          return res.status(401).json({
+            error: "Session expired due to inactivity",
+            code: "SESSION_EXPIRED",
+          });
+        }
+        return res.status(200).json({
+          ok: true,
+          session: updated,
+          settings,
+        });
+      }
+
+      return res.status(200).json({ ok: true, settings });
+    } catch (error) {
+      logger.error("Error in heartbeat:", error);
+      res.status(500).json({
+        message: "Internal server error",
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  },
+
+  async getSessionSettings(req: Request, res: Response) {
+    try {
+      const settings = await sessionService.getSettings();
+      res.status(200).json(settings);
+    } catch (error) {
+      logger.error("Error getting session settings:", error);
+      res.status(500).json({
+        message: "Internal server error",
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  },
+
+  async getSessionStatus(req: Request, res: Response) {
+    try {
+      const settings = await sessionService.getSettings();
+      const session = req.sessionId ? await sessionService.getSession(req.sessionId) : null;
+      res.status(200).json({
+        active: Boolean(session),
+        session,
+        settings,
+      });
+    } catch (error) {
+      logger.error("Error getting session status:", error);
       res.status(500).json({
         message: "Internal server error",
         error: error instanceof Error ? error.message : "Unknown error",

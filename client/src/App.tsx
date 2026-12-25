@@ -10,6 +10,9 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { AppSidebarMobile } from "@/components/app-sidebar-mobile";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { UserProvider } from "@/contexts/UserContext";
+import { WebSocketProvider } from "@/contexts/WebSocketContext";
+import { NotificationBell } from "@/components/NotificationBell";
+import { IdleSessionMonitor } from "@/components/IdleSessionMonitor";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { useUser } from "@/contexts/UserContext";
 
@@ -108,6 +111,7 @@ const AppLayout = () => {
 
   return (
     <SidebarProvider>
+      <IdleSessionMonitor />
       <div className="min-h-screen flex w-full">
         {/* Desktop Sidebar - Hidden on mobile */}
         <div className="hidden md:block">
@@ -119,6 +123,7 @@ const AppLayout = () => {
               {/* Mobile Sidebar Trigger - Only visible on mobile */}
               <AppSidebarMobile className="mr-2" />
               <div className="ml-auto flex items-center space-x-4">
+                <NotificationBell />
                 <span className="hidden sm:block text-sm text-muted-foreground">
                   Construction Management System
                 </span>
@@ -246,7 +251,9 @@ const App = () => {
           <Sonner />
           <BrowserRouter>
             <UserProvider>
-              <AppWithUser />
+              <WebSocketProvider>
+                <AppWithUser />
+              </WebSocketProvider>
             </UserProvider>
           </BrowserRouter>
         </TooltipProvider>

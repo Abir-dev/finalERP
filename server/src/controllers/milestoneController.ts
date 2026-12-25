@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
+import { emitEntityUpdate } from '../websocket/realtimeEvents';
 
 export const milestoneController = {
   async createMilestone(req: Request, res: Response) {
@@ -15,6 +16,12 @@ export const milestoneController = {
           startDate: new Date(startDate),
           endDate: endDate ? new Date(endDate) : null
         }
+      });
+
+      emitEntityUpdate('projects', 'updated', {
+        entityId: projectId,
+        data: milestone,
+        actorId: req.user?.id,
       });
 
       res.status(201).json(milestone);
@@ -59,6 +66,12 @@ export const milestoneController = {
         return res.status(404).json({ error: 'Milestone not found' });
       }
 
+      emitEntityUpdate('projects', 'updated', {
+        entityId: milestone.projectId,
+        data: milestone,
+        actorId: req.user?.id,
+      });
+
       res.json(milestone);
     } catch (error) {
       logger.error("Error getting milestone:", error);
@@ -83,6 +96,12 @@ export const milestoneController = {
         }
       });
 
+      emitEntityUpdate('projects', 'updated', {
+        entityId: milestone.projectId,
+        data: milestone,
+        actorId: req.user?.id,
+      });
+
       res.json(milestone);
     } catch (error) {
       logger.error("Error updating milestone:", error);
@@ -99,6 +118,11 @@ export const milestoneController = {
 
       await prisma.projectMilestone.delete({
         where: { id: milestoneId }
+      });
+
+      emitEntityUpdate('projects', 'updated', {
+        entityId: milestoneId,
+        actorId: req.user?.id,
       });
 
       res.status(204).send();

@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
 import { uploadFile, uploadImage, deleteFile, deleteImage, extractKeyFromUrl } from '../utils/s3';
+import { emitEntityUpdate, notifyRoles, notifyUser } from '../websocket/realtimeEvents';
 
 export const designController = {
   async createDesign(req: Request, res: Response) {
@@ -25,6 +26,19 @@ export const designController = {
           createdBy: true
         }
       });
+
+      emitEntityUpdate('designs', 'created', {
+        entityId: design.id,
+        data: design,
+        actorId: userId,
+      });
+
+      await notifyRoles(
+        ['client-manager', 'project', 'md', 'admin'],
+        'design',
+        `New drawing/design "${design.name}" uploaded for review.`,
+        userId
+      );
 
       res.status(201).json(design);
     } catch (error) {
@@ -138,6 +152,20 @@ export const designController = {
         }
       });
 
+      emitEntityUpdate('designs', 'updated', {
+        entityId: design.id,
+        data: design,
+        actorId: req.user?.id,
+      });
+
+      if (design.createdById && design.createdById !== req.user?.id) {
+        await notifyUser(
+          design.createdById,
+          'design',
+          `Drawing/design "${design.name}" status updated to ${design.status}.`
+        );
+      }
+
       res.json(design);
     } catch (error) {
       logger.error("Error:", error);
@@ -195,6 +223,11 @@ export const designController = {
         where: {
           id,
         }
+      });
+
+      emitEntityUpdate('designs', 'deleted', {
+        entityId: id,
+        actorId: req.user?.id,
       });
 
       res.status(204).send();

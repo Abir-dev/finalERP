@@ -16,6 +16,7 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useUser } from "@/contexts/UserContext";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 const API_URL = import.meta.env.VITE_API_URL || "https://testboard-266r.onrender.com/api";
@@ -472,6 +473,20 @@ const WarehouseDashboard = () => {
         fetchWarehouseData();
         fetchMaterialRequests();
     }, [userID]);
+
+    useRealtimeEvent(["warehouse", "material-requests"], () => {
+        if (!userID) return;
+        void refreshWarehouses();
+        const token = sessionStorage.getItem("jwt_token") || localStorage.getItem("jwt_token_backup");
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        const isAdmin = user?.role === "admin" || user?.role === "md";
+        const endpoint = isAdmin
+            ? `${API_URL}/material/material-requests`
+            : `${API_URL}/material/material-requests/user/${userID}`;
+        axios.get(endpoint, { headers })
+            .then((res) => setMaterialRequests(Array.isArray(res.data) ? res.data : []))
+            .catch(() => {});
+    });
 
     // Derived stats
     const totalItems = inventoryItems.length;

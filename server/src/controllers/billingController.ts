@@ -3,6 +3,7 @@ import { prismaNotificationService } from '../services/prismaNotificationService
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
 import { recalculateProjectTotalSpend } from './projectController';
+import { emitEntityUpdate, notifyRoles } from '../websocket/realtimeEvents';
 
 export const billingController = {
   async createInvoice(req: Request, res: Response) {
@@ -26,12 +27,17 @@ export const billingController = {
         }
       });
       await recalculateProjectTotalSpend(projectId)
-      // Send notification to client
-      // await prismaNotificationService.createNotification({
-      //   to: invoice.clientId,
-      //   type: 'invoice',
-      //   message: `A new invoice has been created for you.`,
-      // });
+      emitEntityUpdate('invoices', 'created', {
+        entityId: invoice.id,
+        data: invoice,
+        actorId: req.user?.id,
+      });
+      await notifyRoles(
+        ['accounts', 'md', 'admin'],
+        'invoice',
+        `New invoice ${invoice.invoiceNumber} created for ₹${invoice.total}.`,
+        req.user?.id
+      );
       
       res.status(201).json(invoice);
     } catch (error) {
@@ -138,6 +144,11 @@ export const billingController = {
         }
       });
       await recalculateProjectTotalSpend(req.body.projectId)
+      emitEntityUpdate('invoices', 'updated', {
+        entityId: invoice.id,
+        data: invoice,
+        actorId: req.user?.id,
+      });
       res.json(invoice);
     } catch (error) {
       logger.error("Error:", error);
@@ -154,6 +165,10 @@ export const billingController = {
         where: { id: req.params.id }
       });
       await recalculateProjectTotalSpend(req.params.id)
+      emitEntityUpdate('invoices', 'deleted', {
+        entityId: req.params.id,
+        actorId: req.user?.id,
+      });
       res.status(204).send();
     } catch (error) {
       logger.error("Error:", error);
@@ -268,6 +283,16 @@ export const billingController = {
           });
         }
       }
+
+      emitEntityUpdate('payments', 'created', {
+        entityId: payment.id,
+        data: payment,
+        actorId: req.user.id,
+      });
+      emitEntityUpdate('invoices', 'updated', {
+        entityId: req.params.id,
+        actorId: req.user.id,
+      });
       
       res.status(201).json(payment);
     } catch (error) {

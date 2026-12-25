@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
+import { emitEntityUpdate, notifyRoles, notifyUser } from '../websocket/realtimeEvents';
 
 // Type assertion to work around Prisma client generation issues
 const prismaClient = prisma as any;
@@ -44,6 +45,27 @@ export const issueReportController = {
           createdBy: true
         }
       });
+
+      emitEntityUpdate('issue-reports', 'created', {
+        entityId: issueReport.id,
+        data: issueReport,
+        actorId: createdById,
+      });
+
+      if (assignedToId && assignedToId !== createdById) {
+        await notifyUser(
+          assignedToId,
+          'task',
+          `New issue assigned to you: "${issueReport.title}" (${issueReport.priority} priority).`
+        );
+      } else {
+        await notifyRoles(
+          ['admin', 'md', 'project'],
+          'system',
+          `New issue reported: "${issueReport.title}" at ${issueReport.location} (${issueReport.priority}).`,
+          createdById
+        );
+      }
 
       res.status(201).json(issueReport);
     } catch (error) {
@@ -172,6 +194,12 @@ export const issueReportController = {
         }
       });
 
+      emitEntityUpdate('issue-reports', 'updated', {
+        entityId: updatedIssueReport.id,
+        data: updatedIssueReport,
+        actorId: req.user?.id,
+      });
+
       res.status(200).json(updatedIssueReport);
     } catch (error) {
       logger.error("Error:", error);
@@ -206,6 +234,11 @@ export const issueReportController = {
 
       await prismaClient.issueReport.delete({
         where: { id }
+      });
+
+      emitEntityUpdate('issue-reports', 'deleted', {
+        entityId: id,
+        actorId: req.user?.id,
       });
 
       res.status(200).json({
@@ -260,6 +293,18 @@ export const issueReportController = {
           createdBy: true
         }
       });
+
+      emitEntityUpdate('issue-reports', 'status_changed', {
+        entityId: updatedIssueReport.id,
+        data: updatedIssueReport,
+        actorId: req.user?.id,
+      });
+
+      await notifyUser(
+        updatedIssueReport.createdById,
+        'task',
+        `Issue "${updatedIssueReport.title}" status updated to ${status}.`
+      );
 
       res.status(200).json(updatedIssueReport);
     } catch (error) {
@@ -316,6 +361,20 @@ export const issueReportController = {
         }
       });
 
+      emitEntityUpdate('issue-reports', 'assigned', {
+        entityId: updatedIssueReport.id,
+        data: updatedIssueReport,
+        actorId: req.user?.id,
+      });
+
+      if (assignedToId) {
+        await notifyUser(
+          assignedToId,
+          'task',
+          `You have been assigned to issue: "${updatedIssueReport.title}".`
+        );
+      }
+
       res.status(200).json(updatedIssueReport);
     } catch (error) {
       logger.error("Error:", error);
@@ -360,6 +419,18 @@ export const issueReportController = {
           createdBy: true
         }
       });
+
+      emitEntityUpdate('issue-reports', 'status_changed', {
+        entityId: updatedIssueReport.id,
+        data: updatedIssueReport,
+        actorId: req.user?.id,
+      });
+
+      await notifyUser(
+        updatedIssueReport.createdById,
+        'task',
+        `Resolution has started on issue "${updatedIssueReport.title}".`
+      );
 
       res.status(200).json(updatedIssueReport);
     } catch (error) {
@@ -415,6 +486,18 @@ export const issueReportController = {
           createdBy: true
         }
       });
+
+      emitEntityUpdate('issue-reports', 'completed', {
+        entityId: updatedIssueReport.id,
+        data: updatedIssueReport,
+        actorId: req.user?.id,
+      });
+
+      await notifyUser(
+        updatedIssueReport.createdById,
+        'task',
+        `Issue "${updatedIssueReport.title}" has been marked as RESOLVED.`
+      );
 
       res.status(200).json(updatedIssueReport);
     } catch (error) {

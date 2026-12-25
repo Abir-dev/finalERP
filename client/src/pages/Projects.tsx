@@ -15,6 +15,7 @@ import { useRef } from 'react';
 import { Slider } from "@/components/ui/slider";
 import { toast } from "@/components/ui/use-toast";
 import { useUser } from "@/contexts/UserContext";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import { useUserFilter } from "@/contexts/UserFilterContext";
 import { UserFilterComponent } from "@/components/UserFilterComponent";
 import { PageUserFilterProvider } from "@/components/PageUserFilterProvider";
@@ -1061,6 +1062,12 @@ Add any additional notes here...
             .then(res => setHeatmapProjects(res.data))
             .catch(() => { });
     }, []);
+
+    useRealtimeEvent(["projects", "tasks", "non-billables"], () => {
+        if (userID) {
+            fetchProjects();
+        }
+    });
 
 
     return (

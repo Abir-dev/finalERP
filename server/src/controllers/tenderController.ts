@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { prismaNotificationService } from '../services/prismaNotificationService';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
+import { emitEntityUpdate } from '../websocket/realtimeEvents';
 
 export const tenderController = {
   async createTender(req: Request, res: Response) {
@@ -28,9 +29,15 @@ export const tenderController = {
         prismaNotificationService.createNotification({
           to: manager.id,
           type: 'tender',
-          message: `A new tender has been created.`
+          message: `A new tender (${tender.tenderNumber}) has been created.`
         })
       ));
+
+      emitEntityUpdate('tenders', 'created', {
+        entityId: tender.id,
+        data: tender,
+        actorId: userId as string,
+      });
 
       res.status(201).json(tender);
     } catch (error) {
@@ -155,6 +162,12 @@ export const tenderController = {
         }
       });
 
+      emitEntityUpdate('tenders', 'updated', {
+        entityId: req.params.id,
+        data: updatedTender,
+        actorId: userId as string,
+      });
+
       res.json(updatedTender);
     } catch (error) {
       logger.error("Error:", error);
@@ -179,6 +192,11 @@ export const tenderController = {
       if (deletedTender.count === 0) {
         return res.status(404).json({ error: 'Tender not found' });
       }
+
+      emitEntityUpdate('tenders', 'deleted', {
+        entityId: req.params.id,
+        actorId: userId as string,
+      });
 
       res.status(204).send();
     } catch (error) {
@@ -409,6 +427,16 @@ export const tenderController = {
         }
       }
 
+      emitEntityUpdate('bids', 'created', {
+        entityId: bid.id,
+        data: bid,
+        actorId: req.user?.id,
+      });
+      emitEntityUpdate('tenders', 'updated', {
+        entityId: req.params.id,
+        actorId: req.user?.id,
+      });
+
       res.status(201).json(bid);
     } catch (error) {
       logger.error("Error:", error);
@@ -449,6 +477,12 @@ export const tenderController = {
         include: {
           tender: true
         }
+      });
+
+      emitEntityUpdate('bids', 'updated', {
+        entityId: bid.id,
+        data: bid,
+        actorId: req.user?.id,
       });
 
       res.json(bid);

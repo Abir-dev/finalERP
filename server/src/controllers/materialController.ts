@@ -2,12 +2,30 @@ import { Request, Response } from 'express';
 import { prismaNotificationService } from '../services/prismaNotificationService';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
+import { emitEntityUpdate, notifyRoles } from '../websocket/realtimeEvents';
 
 export const materialController = {
   // MaterialRequest CRUD Operations
   async createMaterialRequest(req: Request, res: Response) {
     try {
-      const { items, requester, project, approver, ...materialRequestData } = req.body;
+      const {
+        items,
+        requester,
+        project,
+        approver,
+        requiredBy,
+        requestNumber,
+        transactionDate,
+        purpose,
+        priceList,
+        targetWarehouse,
+        terms,
+        moreInfo,
+        projectId,
+        approvedBy,
+        status,
+        inventoryItemId,
+      } = req.body;
       
       if (!req.user?.id) {
         return res.status(401).json({ error: 'User not authenticated' });
@@ -15,7 +33,17 @@ export const materialController = {
 
       const materialRequest = await prisma.materialRequest.create({
         data: {
-          ...materialRequestData,
+          requestNumber,
+          transactionDate: transactionDate ? new Date(transactionDate) : new Date(),
+          ...(purpose && { purpose }),
+          ...(priceList !== undefined && { priceList }),
+          ...(targetWarehouse !== undefined && { targetWarehouse }),
+          ...(terms !== undefined && { terms }),
+          ...(moreInfo !== undefined && { moreInfo }),
+          ...(projectId ? { projectId } : {}),
+          ...(approvedBy ? { approvedBy } : {}),
+          ...(status && { status }),
+          ...(inventoryItemId ? { inventoryItemId } : {}),
           requestedBy: req.user.id,
           items: {
             create: items || []
@@ -23,22 +51,41 @@ export const materialController = {
         },
         include: {
           requester: true,
-          project: true
+          project: true,
+          items: true
         }
       });
       
-      // Send notification to approver if specified
-      if (materialRequestData.approvedBy) {
+      // Send notification to approver if specified, otherwise notify store/warehouse/admin
+      if (approvedBy) {
         await prismaNotificationService.createNotification({
-          to: materialRequestData.approvedBy,
-          type: 'material_request',
-          message: `A new material request (${materialRequest.id}) has been submitted for your approval.`,
+          to: approvedBy,
+          type: 'material',
+          message: `A new material request (${materialRequest.requestNumber || materialRequest.id}) has been submitted for your approval.`,
         });
+      } else {
+        await notifyRoles(
+          ['store', 'warehouse', 'admin'],
+          'material',
+          `A new material request (${materialRequest.requestNumber || materialRequest.id}) has been submitted by ${materialRequest.requester?.name || 'a team member'}.`,
+          req.user.id
+        );
       }
+
+      emitEntityUpdate('material-requests', 'created', {
+        entityId: materialRequest.id,
+        data: materialRequest,
+        actorId: req.user.id,
+      });
       
       res.status(201).json(materialRequest);
-    } catch (error) {
+    } catch (error: any) {
       logger.error("Error creating material request:", error);
+      if (error?.code === 'P2002') {
+        return res.status(400).json({
+          error: 'A material request with this request number already exists.',
+        });
+      }
       res.status(500).json({
         message: "Internal server error",
         error: error instanceof Error ? error.message : "Unknown error",
@@ -134,14 +181,49 @@ export const materialController = {
 
   async updateMaterialRequest(req: Request, res: Response) {
     try {
+      const {
+        items,
+        requester,
+        project,
+        approver,
+        requiredBy,
+        requestNumber,
+        transactionDate,
+        purpose,
+        priceList,
+        targetWarehouse,
+        terms,
+        moreInfo,
+        projectId,
+        approvedBy,
+        status,
+      } = req.body;
+
       const materialRequest = await prisma.materialRequest.update({
         where: { id: req.params.id },
-        data: req.body,
+        data: {
+          ...(requestNumber !== undefined && { requestNumber }),
+          ...(transactionDate !== undefined && { transactionDate: new Date(transactionDate) }),
+          ...(purpose !== undefined && { purpose }),
+          ...(priceList !== undefined && { priceList }),
+          ...(targetWarehouse !== undefined && { targetWarehouse }),
+          ...(terms !== undefined && { terms }),
+          ...(moreInfo !== undefined && { moreInfo }),
+          ...(projectId !== undefined && { projectId: projectId || null }),
+          ...(approvedBy !== undefined && { approvedBy: approvedBy || null }),
+          ...(status !== undefined && { status }),
+        },
         include: {
           requester: true,
           project: true,
           items: true
         }
+      });
+
+      emitEntityUpdate('material-requests', 'updated', {
+        entityId: materialRequest.id,
+        data: materialRequest,
+        actorId: req.user?.id,
       });
       
       res.json(materialRequest);
@@ -158,6 +240,11 @@ export const materialController = {
     try {
       await prisma.materialRequest.delete({
         where: { id: req.params.id }
+      });
+
+      emitEntityUpdate('material-requests', 'deleted', {
+        entityId: req.params.id,
+        actorId: req.user?.id,
       });
       
       res.status(204).send();
@@ -193,8 +280,14 @@ export const materialController = {
       // Notify requester
       await prismaNotificationService.createNotification({
         to: materialRequest.requestedBy,
-        type: 'material_request_approved',
-        message: `Your material request (${materialRequest.id}) has been approved.`,
+        type: 'material',
+        message: `Your material request (${materialRequest.requestNumber || materialRequest.id}) has been approved.`,
+      });
+
+      emitEntityUpdate('material-requests', 'approved', {
+        entityId: materialRequest.id,
+        data: materialRequest,
+        actorId: req.user.id,
       });
       
       res.json(materialRequest);
@@ -236,8 +329,14 @@ export const materialController = {
       // Notify requester
       await prismaNotificationService.createNotification({
         to: materialRequest.requestedBy,
-        type: 'material_request_rejected',
-        message: `Your material request (${materialRequest.id}) has been rejected. Reason: ${rejectionReason}`,
+        type: 'material',
+        message: `Your material request (${materialRequest.requestNumber || materialRequest.id}) has been rejected. Reason: ${rejectionReason}`,
+      });
+
+      emitEntityUpdate('material-requests', 'rejected', {
+        entityId: materialRequest.id,
+        data: materialRequest,
+        actorId: req.user.id,
       });
       
       res.json(materialRequest);
@@ -271,8 +370,14 @@ export const materialController = {
       // Notify requester
       await prismaNotificationService.createNotification({
         to: materialRequest.requestedBy,
-        type: 'material_request_completed',
-        message: `Your material request (${materialRequest.id}) has been marked as completed.`,
+        type: 'material',
+        message: `Your material request (${materialRequest.requestNumber || materialRequest.id}) has been marked as completed.`,
+      });
+
+      emitEntityUpdate('material-requests', 'completed', {
+        entityId: materialRequest.id,
+        data: materialRequest,
+        actorId: req.user.id,
       });
       
       res.json(materialRequest);

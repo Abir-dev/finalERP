@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { prismaNotificationService } from '../services/prismaNotificationService';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
+import { emitEntityUpdate } from '../websocket/realtimeEvents';
 
 export const accountsController = {
   async createPayment(req: Request, res: Response) {
@@ -32,6 +33,18 @@ export const accountsController = {
             message: `A new payment has been recorded.`
           })
         ));
+      }
+      
+      emitEntityUpdate('payments', 'created', {
+        entityId: payment.id,
+        data: payment,
+        actorId: req.user?.id,
+      });
+      if (payment.invoiceId) {
+        emitEntityUpdate('invoices', 'updated', {
+          entityId: payment.invoiceId,
+          actorId: req.user?.id,
+        });
       }
       
       res.status(201).json(payment);
@@ -106,6 +119,12 @@ export const accountsController = {
           taxes: true
         }
       });
+
+      emitEntityUpdate('payments', 'updated', {
+        entityId: payment.id,
+        data: payment,
+        actorId: req.user?.id,
+      });
       
       res.json(payment);
     } catch (error) {
@@ -136,6 +155,11 @@ export const accountsController = {
           message: `A payment has been deleted.`
         })
       ));
+
+      emitEntityUpdate('payments', 'deleted', {
+        entityId: req.params.id,
+        actorId: req.user?.id,
+      });
       
       res.status(204).send();
     } catch (error) {

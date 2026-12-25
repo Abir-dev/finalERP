@@ -1,7 +1,8 @@
 import { useNavigate } from "react-router-dom";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import axios from "axios";
 
 const API_URL = import.meta.env.VITE_API_URL || "https://testboard-266r.onrender.com/api";
@@ -10,13 +11,19 @@ const ActiveTasksPage = () => {
   const navigate = useNavigate();
   const [tasks, setTasks] = useState([]);
 
-  useEffect(() => {
+  const fetchTasks = useCallback(() => {
     const token = sessionStorage.getItem("jwt_token") || localStorage.getItem("jwt_token_backup");
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     axios.get(`${API_URL}/tasks/active`, { headers })
       .then(res => setTasks(res.data))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    fetchTasks();
+  }, [fetchTasks]);
+
+  useRealtimeEvent(["tasks"], fetchTasks);
 
   return (
     <div className="space-y-6">

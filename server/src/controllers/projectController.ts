@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { prismaNotificationService } from '../services/prismaNotificationService';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
-import { randomUUID } from 'crypto';
+import { emitEntityUpdate, notifyUser } from '../websocket/realtimeEvents';
 
 
 
@@ -43,6 +43,20 @@ export const projectController = {
         where: { id: project.id },
         include: { milestones: true }
       });
+
+      emitEntityUpdate('projects', 'created', {
+        entityId: project.id,
+        data: projectWithMilestones,
+        actorId: userId,
+      });
+
+      if (project.managerId && project.managerId !== userId) {
+        await notifyUser(
+          project.managerId,
+          'project',
+          `You have been assigned as manager for project "${project.name}".`
+        );
+      }
       
       res.status(201).json(projectWithMilestones);
     } catch (error) {
@@ -145,6 +159,12 @@ export const projectController = {
           milestones: true
         }
       });
+
+      emitEntityUpdate('projects', 'updated', {
+        entityId: project.id,
+        data: project,
+        actorId: req.user?.id,
+      });
       
       res.json(project);
     } catch (error) {
@@ -160,6 +180,11 @@ export const projectController = {
     try {
       await prisma.project.delete({
         where: { id: req.params.id }
+      });
+
+      emitEntityUpdate('projects', 'deleted', {
+        entityId: req.params.id,
+        actorId: req.user?.id,
       });
       
       res.status(204).send();
@@ -223,6 +248,12 @@ export const projectController = {
           logger.error("Error sending notification:", notifError);
         }
       }
+
+      emitEntityUpdate('tasks', 'created', {
+        entityId: task.id,
+        data: task,
+        actorId: userId,
+      });
       
       res.status(201).json(task);
     } catch (error) {
@@ -312,6 +343,20 @@ export const projectController = {
           project: true,
         }
       });
+
+      emitEntityUpdate('tasks', 'updated', {
+        entityId: task.id,
+        data: task,
+        actorId: userId,
+      });
+
+      if (task.assignedToId && task.assignedToId !== userId) {
+        await notifyUser(
+          task.assignedToId,
+          'task',
+          `Task "${task.name}" has been updated (status: ${task.status}).`
+        );
+      }
       
       res.json(task);
     } catch (error) {
@@ -327,6 +372,11 @@ export const projectController = {
     try {
       await prisma.task.delete({
         where: { id: req.params.taskId }
+      });
+
+      emitEntityUpdate('tasks', 'deleted', {
+        entityId: req.params.taskId,
+        actorId: req.user?.id,
       });
       
       res.status(204).send();
@@ -565,8 +615,13 @@ export const projectController = {
       }) as any;
 
       // Send notification to project managers
-      if (updatedProject?.managers && updatedProject.managers.length > 0) {
-        await Promise.all(updatedProject.managers.map((manager: any) =>
+      const managers = Array.isArray(updatedProject?.managers)
+        ? updatedProject.managers
+        : updatedProject?.managers
+          ? [updatedProject.managers]
+          : [];
+      if (managers.length > 0) {
+        await Promise.all(managers.map((manager: any) =>
           prismaNotificationService.createNotification({
             to: manager.id,
             type: 'project',
@@ -574,6 +629,16 @@ export const projectController = {
           })
         ));
       }
+
+      emitEntityUpdate('non-billables', 'created', {
+        entityId: newNonBillable.id,
+        data: newNonBillable,
+        actorId: req.user.id,
+      });
+      emitEntityUpdate('projects', 'updated', {
+        entityId: req.params.id,
+        actorId: req.user.id,
+      });
 
       res.status(201).json(newNonBillable);
     } catch (error) {

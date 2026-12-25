@@ -346,6 +346,13 @@ export function NewMaterialRequestModal({ open, onOpenChange, onSave }: NewMater
     return true;
   };
 
+  const closeDialog = () => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    onOpenChange(false);
+  };
+
   const handleSave = async () => {
     if (!validateForm()) {
       return;
@@ -363,7 +370,6 @@ export function NewMaterialRequestModal({ open, onOpenChange, onSave }: NewMater
         requestNumber: requestNumber.trim(),
         transactionDate: new Date(transactionDate).toISOString(),
         purpose: purpose,
-        requiredBy: requiredBy ? new Date(requiredBy).toISOString() : null,
         priceList: priceList.trim() || null,
         targetWarehouse: targetWarehouse.trim() || null,
         terms: terms.trim() || null,
@@ -401,12 +407,12 @@ export function NewMaterialRequestModal({ open, onOpenChange, onSave }: NewMater
         if (onSave) {
           onSave(result);
         }
-        onOpenChange(false);
+        closeDialog();
         
         // Reset form
         setRequestNumber("");
         setTransactionDate("");
-        setPurpose("PURCHASE");
+        setPurpose("HO_PURCHASE");
         setRequiredBy("");
         setPriceList("Standard Buying");
         setTargetWarehouse("");
@@ -436,7 +442,15 @@ export function NewMaterialRequestModal({ open, onOpenChange, onSave }: NewMater
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent className="max-w-7xl w-full max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>New Material Request</DialogTitle>
@@ -699,7 +713,7 @@ export function NewMaterialRequestModal({ open, onOpenChange, onSave }: NewMater
           </TabsContent>
         </Tabs>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+          <Button variant="outline" onClick={closeDialog} disabled={loading}>
             Cancel
           </Button>
           <Button onClick={handleSave} disabled={loading}>

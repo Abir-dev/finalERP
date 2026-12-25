@@ -9,10 +9,12 @@ const router = Router();
 // Notification CRUD
 router.post('/', authenticateUser, checkRole('admin'), validateNotification, notificationController.createNotification);
 router.get('/', authenticateUser, notificationController.listNotifications);
+router.put('/read-all', authenticateUser, notificationController.markAllAsRead);
 router.put('/:id/read', authenticateUser, notificationController.markAsRead);
+router.delete('/:id', authenticateUser, notificationController.deleteNotification);
 
 // Message management
 router.post('/messages', authenticateUser, validateMessage, notificationController.sendMessage);
 router.get('/messages', authenticateUser, notificationController.listMessages);
 
-export default router; 
+export default router;

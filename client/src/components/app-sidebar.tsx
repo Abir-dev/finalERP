@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Bell,
   Building2,
   Calendar,
   ClipboardList,
@@ -215,6 +216,23 @@ export function AppSidebar() {
       title: "Calendar",
       url: "/calendar",
       icon: Calendar,
+      allowedRoles: [
+        "admin",
+        "md",
+        "client-manager",
+        "store",
+        "accounts",
+        "tender",
+        "client",
+        "hr",
+        "project",
+        "warehouse"
+      ],
+    },
+    {
+      title: "Notifications",
+      url: "/notifications",
+      icon: Bell,
       allowedRoles: [
         "admin",
         "md",

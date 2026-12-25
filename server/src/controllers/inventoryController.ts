@@ -3,6 +3,7 @@ import { prismaNotificationService } from '../services/prismaNotificationService
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
 import { uploadImage as uploadImageToS3, deleteImage as deleteImageFromS3, extractKeyFromUrl } from '../utils/s3';
+import { emitEntityUpdate, notifyRoles, notifyUser } from '../websocket/realtimeEvents';
 
 // Interface for material transfer item validation
 interface ItemValidation {
@@ -149,6 +150,20 @@ export const inventoryController = {
                     requests: true
                 }
             });
+
+            emitEntityUpdate('inventory', 'created', {
+                entityId: item.id,
+                data: item,
+                actorId: req.user?.id || createdById,
+            });
+
+            if (item.quantity <= item.safetyStock) {
+                await notifyRoles(
+                    ['store', 'warehouse', 'admin'],
+                    'material',
+                    `Low stock alert: ${item.itemName} has ${item.quantity} ${item.unit} (safety stock: ${item.safetyStock}).`
+                );
+            }
 
             res.status(201).json(item);
         } catch (err) {
@@ -308,6 +323,21 @@ export const inventoryController = {
                     requests: true
                 }
             });
+
+            emitEntityUpdate('inventory', 'updated', {
+                entityId: item.id,
+                data: item,
+                actorId: req.user?.id,
+            });
+
+            if (item.quantity <= item.safetyStock) {
+                await notifyRoles(
+                    ['store', 'warehouse', 'admin'],
+                    'material',
+                    `Low stock alert: ${item.itemName} dropped to ${item.quantity} ${item.unit} (safety stock: ${item.safetyStock}).`
+                );
+            }
+
             res.json(item);
         } catch (error) {
             logger.error("Error updating inventory item:", error);
@@ -329,6 +359,11 @@ export const inventoryController = {
 
             // Delete the item from database
             await prisma.inventory.delete({ where: { id } });
+
+            emitEntityUpdate('inventory', 'deleted', {
+                entityId: id,
+                actorId: req.user?.id,
+            });
 
             // Delete the image from S3 if it exists and is an S3 URL
             if (item?.imageUrl && !item.imageUrl.startsWith('/uploads/')) {
@@ -444,10 +479,17 @@ export const inventoryController = {
             await Promise.all(storeManagers.map(manager =>
                 prismaNotificationService.createNotification({
                     to: manager.id,
-                    type: 'material-request',
+                    type: 'material',
                     message: `A new material request has been submitted.`
                 })
             ));
+
+            emitEntityUpdate('material-requests', 'created', {
+                entityId: request.id,
+                data: request,
+                actorId: req.user?.id,
+            });
+
             res.status(201).json(request);
         } catch (error) {
             logger.error("Error creating material request:", error);
@@ -494,10 +536,17 @@ export const inventoryController = {
             if (request.status === MaterialRequestStatus.COMPLETED) {
                 await prismaNotificationService.createNotification({
                     to: request.requestedBy,
-                    type: 'material-request-approved',
+                    type: 'material',
                     message: `Your material request has been approved.`
                 });
             }
+
+            emitEntityUpdate('material-requests', 'updated', {
+                entityId: request.id,
+                data: request,
+                actorId: req.user?.id,
+            });
+
             res.json(request);
         } catch (error) {
             logger.error("Error updating material request:", error);
@@ -565,6 +614,20 @@ export const inventoryController = {
                     requests: true
                 }
             });
+
+            emitEntityUpdate('inventory', 'updated', {
+                entityId: updatedItem.id,
+                data: updatedItem,
+                actorId: req.user?.id,
+            });
+
+            if (updatedItem.quantity <= updatedItem.safetyStock) {
+                await notifyRoles(
+                    ['store', 'warehouse', 'admin'],
+                    'material',
+                    `Low stock alert: ${updatedItem.itemName} is at ${updatedItem.quantity} ${updatedItem.unit} (safety stock: ${updatedItem.safetyStock}).`
+                );
+            }
 
             res.json(updatedItem);
         } catch (error) {
@@ -746,6 +809,27 @@ export const inventoryController = {
 
                 return created;
             });
+
+            emitEntityUpdate('material-transfers', 'created', {
+                entityId: result.id,
+                data: result,
+                actorId: (req.user as any)?.id,
+            });
+            emitEntityUpdate('inventory', 'updated', {
+                actorId: (req.user as any)?.id,
+            });
+
+            await notifyUser(
+                toProjectId,
+                'material',
+                `A new material transfer (${result.transferID || result.id}) to ${finalToLocation} has been initiated.`
+            );
+            await notifyRoles(
+                ['admin', 'store', 'warehouse'],
+                'material',
+                `New material transfer (${result.transferID || result.id}) from ${finalFromLocation} to ${finalToLocation}.`,
+                (req.user as any)?.id
+            );
 
             res.status(201).json({
                 message: "Material transfer created successfully",
@@ -973,6 +1057,28 @@ export const inventoryController = {
                     createdBy: { select: { id: true, name: true, email: true } },
                 },
             });
+
+            emitEntityUpdate('material-transfers', approvalStatus === 'APPROVED' ? 'approved' : 'updated', {
+                entityId: updated.id,
+                data: updated,
+                actorId: (req.user as any)?.id,
+            });
+            if (approvalStatus === 'APPROVED') {
+                emitEntityUpdate('inventory', 'updated', {
+                    actorId: (req.user as any)?.id,
+                });
+                await notifyUser(
+                    updated.createdById,
+                    'material',
+                    `Material transfer (${updated.transferID || updated.id}) has been approved.`
+                );
+                await notifyUser(
+                    updated.toProjectId,
+                    'material',
+                    `Material transfer (${updated.transferID || updated.id}) has been approved and added to your inventory.`
+                );
+            }
+
             res.json(updated);
         } catch (error) {
             logger.error("Error updating material transfer:", error);
@@ -993,6 +1099,12 @@ export const inventoryController = {
 
             await (prisma as any).materialTransferItem.deleteMany({ where: { transferId: id } });
             await (prisma as any).materialTransfer.delete({ where: { id } });
+
+            emitEntityUpdate('material-transfers', 'deleted', {
+                entityId: id,
+                actorId: (req.user as any)?.id,
+            });
+
             res.status(204).send();
         } catch (error) {
             logger.error("Error deleting material transfer:", error);

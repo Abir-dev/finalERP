@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import {
   Card,
   CardContent,
@@ -160,6 +161,23 @@ const MDDashboard = () => {
       .then((res) => setInvoices(res.data))
       .catch(() => {});
   }, []);
+
+  useRealtimeEvent(["projects", "invoices", "payments", "tenders"], (event) => {
+    const token =
+      sessionStorage.getItem("jwt_token") ||
+      localStorage.getItem("jwt_token_backup");
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    if (event.module === "projects") {
+      axios.get(`${API_URL}/projects`, { headers }).then((res) => setProjects(res.data)).catch(() => {});
+    }
+    if (event.module === "invoices") {
+      axios.get(`${API_URL}/billing/invoices`, { headers }).then((res) => setInvoices(res.data)).catch(() => {});
+    }
+    if (event.module === "payments") {
+      axios.get(`${API_URL}/accounts/payments`, { headers }).then((res) => setPayments(res.data)).catch(() => {});
+      axios.get(`${API_URL}/accounts/collections`, { headers }).then((res) => setCollections(res.data)).catch(() => {});
+    }
+  });
 
   const handleExportSnapshot = () => {
     // Generate comprehensive dashboard report

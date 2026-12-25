@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
+import { emitEntityUpdate, notifyRoles, notifyUser } from '../websocket/realtimeEvents';
 
 export const clientBillController = {
   async createClientBill(req: Request, res: Response) {
@@ -37,6 +38,19 @@ export const clientBillController = {
           createdBy: true
         }
       });
+
+      emitEntityUpdate('client-bills', 'created', {
+        entityId: clientBill.id,
+        data: clientBill,
+        actorId: req.user.id,
+      });
+
+      await notifyRoles(
+        ['accounts', 'md', 'admin'],
+        'invoice',
+        `New Client Bill (${clientBill.invoiceNo}) submitted for approval.`,
+        req.user.id
+      );
 
       res.status(201).json(clientBill);
     } catch (error) {
@@ -166,6 +180,12 @@ export const clientBillController = {
         }
       });
 
+      emitEntityUpdate('client-bills', 'updated', {
+        entityId: clientBill.id,
+        data: clientBill,
+        actorId: req.user?.id,
+      });
+
       res.json(clientBill);
     } catch (error) {
       logger.error("Error updating client bill:", error);
@@ -180,6 +200,11 @@ export const clientBillController = {
     try {
       await prisma.clientBill.delete({
         where: { id: req.params.id }
+      });
+
+      emitEntityUpdate('client-bills', 'deleted', {
+        entityId: req.params.id,
+        actorId: req.user?.id,
       });
 
       res.status(204).send();
@@ -498,6 +523,19 @@ export const clientBillController = {
       });
 
       logger.info(`Client bill ${id} approved by user ${req.user?.id}`);
+
+      emitEntityUpdate('client-bills', 'approved', {
+        entityId: clientBill.id,
+        data: clientBill,
+        actorId: req.user?.id,
+      });
+
+      await notifyUser(
+        clientBill.createdById,
+        'invoice',
+        `Your Client Bill (${clientBill.invoiceNo}) has been approved.`
+      );
+
       res.json(clientBill);
     } catch (error) {
       logger.error("Error approving client bill:", error);
@@ -536,6 +574,19 @@ export const clientBillController = {
       });
 
       logger.info(`Client bill ${id} rejected by user ${req.user?.id}`);
+
+      emitEntityUpdate('client-bills', 'rejected', {
+        entityId: clientBill.id,
+        data: clientBill,
+        actorId: req.user?.id,
+      });
+
+      await notifyUser(
+        clientBill.createdById,
+        'invoice',
+        `Your Client Bill (${clientBill.invoiceNo}) has been rejected.`
+      );
+
       res.json(clientBill);
     } catch (error) {
       logger.error("Error rejecting client bill:", error);

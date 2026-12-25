@@ -4,8 +4,8 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { UserRole } from '../utils/constants';
 import prisma from '../config/prisma';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'changeme';
+import { JWT_SECRET } from '../config/jwt';
+import { sessionService } from './sessionService';
 
 export const prismaUserService = {
   async register(name: string, email: string, password: string, role: UserRole = 'client', invitationToken?: string) {
@@ -56,14 +56,22 @@ export const prismaUserService = {
       where: { id: user.id },
       data: { lastLogin: new Date(), status: 'active' },
     });
+    const sid = crypto.randomUUID();
     const payload = {
       id: user.id,
       email: user.email,
       username: user.name,
       role: user.role,
+      sid,
     };
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '30d' });
-    return { user, token };
+    await sessionService.createSession(sid, {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+    });
+    return { user, token, sid };
   },
 
   async checkIfUsersExist() {
@@ -173,19 +181,60 @@ async updateUser(id: string, updates: Partial<{ name: string; email: string; pas
     });
   },
 
-  async getAllUsers() {
-    return prisma.user.findMany({
+  async adminChangePassword(targetUserId: string, newPassword: string) {
+    if (!targetUserId) {
+      throw new Error('Target user ID is required');
+    }
+    if (!newPassword || newPassword.length < 6) {
+      throw new Error('New password must be at least 6 characters long');
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: targetUserId } });
+    if (!user) {
+      throw new Error('User not found');
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    return prisma.user.update({
+      where: { id: targetUserId },
+      data: { password: hashedPassword },
       select: {
         id: true,
-        email: true,
         name: true,
+        email: true,
         role: true,
-        avatar: true,
         status: true,
-        createdAt: true,
-        updatedAt: true,
-        lastLogin: true,
       },
+    });
+  },
+
+  async getAllUsers() {
+    const [users, liveStatusMap] = await Promise.all([
+      prisma.user.findMany({
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          avatar: true,
+          status: true,
+          createdAt: true,
+          updatedAt: true,
+          lastLogin: true,
+        },
+        orderBy: { name: 'asc' },
+      }),
+      sessionService.getLiveUserStatusMap(),
+    ]);
+
+    return users.map((u) => {
+      const live = liveStatusMap.get(u.id);
+      return {
+        ...u,
+        liveStatus: live?.liveStatus ?? (u.status === 'active' ? 'offline' : 'offline'),
+        lastActivityAt: live?.lastActivityAt ?? null,
+        activeSessions: live?.activeSessions ?? 0,
+      };
     });
   },
 

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, Fragment, useCallback } from "react";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import { jsPDF } from "jspdf";
 import "jspdf-autotable";
 import { saveAs } from "file-saver";
@@ -1629,6 +1630,35 @@ const AccountsDashboard = () => {
     fetchClientBills();
   }, [fetchClientBills]);
 
+  useRealtimeEvent(
+    ["client-bills", "invoices", "payments", "projects"],
+    (event) => {
+      if (event.module === "client-bills") {
+        void fetchClientBills();
+      }
+      if (event.module === "projects" || event.module === "invoices") {
+        void fetchProjects();
+      }
+      if (event.module === "invoices" || event.module === "payments") {
+        const token =
+          sessionStorage.getItem("jwt_token") ||
+          localStorage.getItem("jwt_token_backup");
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        axios
+          .get(`${API_URL}/billing/invoices`, { headers })
+          .then((res) => {
+            setInvoices(res.data);
+            calculateKPIData(res.data);
+          })
+          .catch(() => {});
+        axios
+          .get(`${API_URL}/accounts/collections`, { headers })
+          .then((res) => setCollections(res.data))
+          .catch(() => {});
+      }
+    }
+  );
+
   const handleGenerateInvoice = () => {
     toast.success("Invoice generated and sent successfully!");
     setIsInvoiceModalOpen(false);
@@ -2984,9 +3014,8 @@ const AccountsDashboard = () => {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {bill.categories.map((category) => (
-                          <Fragment key={category.id}>
-                            <TableRow className="bg-muted/70">
+                        {bill.categories.flatMap((category) => [
+                          <TableRow key={`${category.id}-header`} className="bg-muted/70">
                               <TableCell colSpan={8}>
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div className="font-semibold">
@@ -2999,8 +3028,8 @@ const AccountsDashboard = () => {
                                   </div>
                                 </div>
                               </TableCell>
-                            </TableRow>
-                            {category.lineItems.map((line) => (
+                            </TableRow>,
+                            ...category.lineItems.map((line) => (
                               <TableRow key={line.id}>
                                 <TableCell>{line.slNo}</TableCell>
                                 <TableCell>{line.description}</TableCell>
@@ -3044,9 +3073,8 @@ const AccountsDashboard = () => {
                                   )}
                                 </TableCell>
                               </TableRow>
-                            ))}
-                          </Fragment>
-                        ))}
+                            )),
+                        ])}
                       </TableBody>
                     </Table>
                   </div>

@@ -97,6 +97,7 @@ import {
 } from "@/components/ui/sheet";
 import axios from "axios";
 import { useUser } from "@/contexts/UserContext";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import { PageUserFilterProvider } from "@/components/PageUserFilterProvider";
 import { UserFilterComponent } from "@/components/UserFilterComponent";
 import { useUserFilter } from "@/contexts/UserFilterContext";
@@ -751,6 +752,26 @@ const SiteDashboardContent = () => {
             fetchWarehouseItems();
         }
     }, [userID]);
+
+    useRealtimeEvent(
+        ["tasks", "projects", "progress-reports", "client-bills", "warehouse", "issue-reports"],
+        (event) => {
+            if (!userID) return;
+            if (event.module === "tasks" || event.module === "projects") {
+                fetchTasks();
+                fetchProjects();
+            }
+            if (event.module === "progress-reports") {
+                fetchProgressReports();
+            }
+            if (event.module === "client-bills") {
+                fetchServiceInvoices();
+            }
+            if (event.module === "warehouse") {
+                fetchWarehouseItems();
+            }
+        }
+    );
 
     // Reset selectedUserId when user is not admin
     // useEffect(() => {

@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { PrismaClient, VehicleStatus } from "@prisma/client";
 import logger from "../logger/logger";
+import { emitEntityUpdate, notifyRoles } from "../websocket/realtimeEvents";
 
 const prisma = new PrismaClient();
 
@@ -41,6 +42,12 @@ export const vehicleController = {
           movement: true,
           maintenanceHistory: true,
         }
+      });
+
+      emitEntityUpdate('vehicles', 'created', {
+        entityId: vehicle.id,
+        data: vehicle,
+        actorId: req.user?.id || createdById,
       });
 
       res.status(201).json({
@@ -161,6 +168,12 @@ export const vehicleController = {
         }
       });
 
+      emitEntityUpdate('vehicles', 'updated', {
+        entityId: vehicle.id,
+        data: vehicle,
+        actorId: req.user?.id,
+      });
+
       res.status(200).json({
         message: "Vehicle updated successfully",
         vehicle
@@ -180,6 +193,11 @@ export const vehicleController = {
 
       await prisma.vehicle.delete({
         where: { id }
+      });
+
+      emitEntityUpdate('vehicles', 'deleted', {
+        entityId: id,
+        actorId: req.user?.id,
       });
 
       res.status(200).json({
@@ -216,6 +234,12 @@ export const vehicleController = {
             select: { id: true, vehicleName: true, registrationNumber: true }
           }
         }
+      });
+
+      emitEntityUpdate('vehicles', 'updated', {
+        entityId: vehicleId,
+        data: movement,
+        actorId: req.user?.id || userId,
       });
 
       res.status(201).json({
@@ -339,6 +363,20 @@ export const vehicleController = {
           }
         }
       });
+
+      emitEntityUpdate('vehicles', 'updated', {
+        entityId: vehicleId,
+        data: maintenance,
+        actorId: req.user?.id,
+      });
+
+      if (status === 'MAINTENANCE') {
+        await notifyRoles(
+          ['store', 'admin'],
+          'system',
+          `Vehicle ${maintenance.Vehicle?.vehicleName || vehicleId} moved to MAINTENANCE status.`
+        );
+      }
 
       res.status(201).json({
         message: "Maintenance record created successfully",

@@ -53,14 +53,24 @@ import {
   Eye,
   EyeOff,
   Copy,
+  KeyRound,
   Loader2,
+  Clock,
+  LogOut,
+  Database,
+  Save,
 } from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
 import { employeesData } from "@/lib/dummy-data";
 import { ColumnDef } from "@tanstack/react-table";
 import { toast } from "sonner";
 import axios from "axios";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
+import { useUser } from "@/contexts/UserContext";
 
 const API_URL = import.meta.env.VITE_API_URL || "https://testboard-266r.onrender.com/api";
+
+type UserLiveStatus = "online" | "idle" | "offline";
 
 type User = {
   id: string;
@@ -68,43 +78,13 @@ type User = {
   email: string;
   role: string;
   status: "Active" | "Inactive";
+  liveStatus: UserLiveStatus;
+  lastActivityAt: string | null;
+  activeSessions: number;
   lastLogin: string;
 };
 
-const usersData: User[] = [
-  {
-    id: "1",
-    name: "John Doe",
-    email: "john@company.com",
-    role: "Admin",
-    status: "Active",
-    lastLogin: "2024-01-20 09:30",
-  },
-  {
-    id: "2",
-    name: "Jane Smith",
-    email: "jane@company.com",
-    role: "Managing Director",
-    status: "Active",
-    lastLogin: "2024-01-20 08:15",
-  },
-  {
-    id: "3",
-    name: "Mike Johnson",
-    email: "mike@company.com",
-    role: "Client",
-    status: "Inactive",
-    lastLogin: "2024-01-18 16:45",
-  },
-  {
-    id: "4",
-    name: "Sarah Wilson",
-    email: "sarah@company.com",
-    role: "Site Manager",
-    status: "Active",
-    lastLogin: "2024-01-20 10:20",
-  },
-];
+const usersData: User[] = [];
 
 const userColumns: ColumnDef<User>[] = [
   {
@@ -124,15 +104,55 @@ const userColumns: ColumnDef<User>[] = [
     },
   },
   {
-    accessorKey: "status",
-    header: "Status",
+    accessorKey: "liveStatus",
+    header: "Live Status",
     cell: ({ row }) => {
-      const status = row.getValue("status") as string;
-      return (
-       <Badge variant={status.toLowerCase() === "active" ? "default" : "destructive"}>
-        {status.charAt(0).toUpperCase() + status.slice(1)}
-      </Badge>
-      );
+      const liveStatus = row.original.liveStatus;
+      const fallbackActive = row.original.status?.toLowerCase() === "active";
+      const resolved: UserLiveStatus =
+        liveStatus || (fallbackActive ? "online" : "offline");
+
+      if (resolved === "online") {
+        return (
+          <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+            Online
+            {row.original.activeSessions > 1 && (
+              <span className="text-[10px] opacity-90">
+                ({row.original.activeSessions})
+              </span>
+            )}
+          </Badge>
+        );
+      }
+
+      if (resolved === "idle") {
+        return (
+          <Badge className="bg-amber-500 hover:bg-amber-500 text-white gap-1.5">
+            <Clock className="h-3 w-3" />
+            Idle (Confirming)
+          </Badge>
+        );
+      }
+
+      return <Badge variant="destructive">Offline</Badge>;
+    },
+  },
+  {
+    accessorKey: "lastActivityAt",
+    header: "Last Activity",
+    cell: ({ row }) => {
+      const val = row.original.lastActivityAt;
+      if (!val) return <span className="text-muted-foreground text-xs">—</span>;
+      try {
+        return (
+          <span className="text-xs text-muted-foreground">
+            {formatDistanceToNow(new Date(val), { addSuffix: true })}
+          </span>
+        );
+      } catch {
+        return <span className="text-muted-foreground text-xs">—</span>;
+      }
     },
   },
   {
@@ -142,9 +162,19 @@ const userColumns: ColumnDef<User>[] = [
 ];
 
 const ITDashboard = () => {
+  const { user: currentUser } = useUser();
   const location = useLocation();
   const navigate = useNavigate();
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [passwordTargetUser, setPasswordTargetUser] = useState<User | null>(null);
+  const [passwordForm, setPasswordForm] = useState({
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
   const [isSchemaModalOpen, setIsSchemaModalOpen] = useState(false);
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
@@ -173,6 +203,15 @@ const ITDashboard = () => {
   const [isGeneratingLink, setIsGeneratingLink] = useState(false);
   const [systemHealth, setSystemHealth] = useState([]);
   const [modules, setModules] = useState([]);
+  const [sessionPolicy, setSessionPolicy] = useState({
+    idleTimeoutSeconds: 900,
+    promptTimeoutSeconds: 30,
+  });
+  const [storeStatus, setStoreStatus] = useState<{
+    mode: "redis" | "memory";
+    connected: boolean;
+  }>({ mode: "memory", connected: false });
+  const [isSavingPolicy, setIsSavingPolicy] = useState(false);
 
   //   type User = {
   //   id: string // UUID
@@ -186,11 +225,9 @@ const ITDashboard = () => {
 
   const totalUsers = users.length;
   const adminUsers = users.filter(user => user.role === 'admin').length;
-  const activeToday = users.filter(user => {
-    // Convert status to lowercase for case-insensitive comparison
-    const userStatus = user.status?.toLowerCase();
-    return userStatus === 'active';
-  }).length;
+  const activeToday = users.filter(user =>
+    user.liveStatus === 'online' || user.liveStatus === 'idle' || user.status?.toLowerCase() === 'active'
+  ).length;
 
   // Function to get current tab from URL
   const getCurrentTab = () => {
@@ -215,6 +252,47 @@ const ITDashboard = () => {
     navigate(tabRoutes[value]);
   };
 
+  const fetchUsers = () => {
+    const token = sessionStorage.getItem("jwt_token") || localStorage.getItem("jwt_token_backup");
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    axios.get(`${API_URL}/users`, { headers })
+      .then(res => setUsers(res.data.map((dbUser: any) => ({
+        id: dbUser.id,
+        name: dbUser.name,
+        email: dbUser.email,
+        role: dbUser.role,
+        status: dbUser.status === 'active' ? 'Active' : 'Inactive',
+        liveStatus: dbUser.liveStatus || (dbUser.status === 'active' ? 'online' : 'offline'),
+        lastActivityAt: dbUser.lastActivityAt || null,
+        activeSessions: dbUser.activeSessions || 0,
+        lastLogin: dbUser.lastLogin
+          ? new Date(dbUser.lastLogin).toLocaleString()
+          : "Never",
+      }))))
+      .catch(() => {});
+  };
+
+  const fetchSessionPolicy = () => {
+    const token = sessionStorage.getItem("jwt_token") || localStorage.getItem("jwt_token_backup");
+    if (!token) return;
+    axios
+      .get(`${API_URL}/admin/session-settings`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      .then((res) => {
+        if (typeof res.data?.idleTimeoutSeconds === "number") {
+          setSessionPolicy({
+            idleTimeoutSeconds: res.data.idleTimeoutSeconds,
+            promptTimeoutSeconds: res.data.promptTimeoutSeconds,
+          });
+        }
+        if (res.data?.store) {
+          setStoreStatus(res.data.store);
+        }
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     const token = sessionStorage.getItem("jwt_token") || localStorage.getItem("jwt_token_backup");
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -226,20 +304,18 @@ const ITDashboard = () => {
     axios.get(`${API_URL}/admin/modules`, { headers })
       .then(res => setModules(res.data))
       .catch(() => {});
-    // Fetch users
-    axios.get(`${API_URL}/users`, { headers })
-      .then(res => setUsers(res.data.map(dbUser => ({
-        id: dbUser.id,
-        name: dbUser.name,
-        email: dbUser.email,
-        role: dbUser.role,
-        status: dbUser.status === 'active' ? 'Active' : 'Inactive',
-        lastLogin: dbUser.lastLogin
-          ? new Date(dbUser.lastLogin).toLocaleString()
-          : "Never",
-      }))))
-      .catch(() => {});
+    // Fetch users & session timeout policy
+    fetchUsers();
+    fetchSessionPolicy();
+
+    // Refresh live activity timestamps periodically
+    const refreshTimer = setInterval(fetchUsers, 15000);
+    return () => clearInterval(refreshTimer);
   }, []);
+
+  useRealtimeEvent(["users"], () => {
+    fetchUsers();
+  });
 
   // Add this function to generate invitation links with Supabase
   const generateInvitationLink = async () => {
@@ -298,6 +374,103 @@ const ITDashboard = () => {
       status: user.status,
     });
     setIsUserModalOpen(true);
+  };
+
+  const handleOpenPasswordModal = (targetUser: User) => {
+    setPasswordTargetUser(targetUser);
+    setPasswordForm({ newPassword: "", confirmPassword: "" });
+    setShowNewPassword(false);
+    setShowConfirmPassword(false);
+    setIsPasswordModalOpen(true);
+  };
+
+  const handleAdminChangePassword = async () => {
+    if (!passwordTargetUser) return;
+    if (!passwordForm.newPassword || passwordForm.newPassword.length < 6) {
+      toast.error("Password must be at least 6 characters long");
+      return;
+    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      toast.error("Passwords do not match");
+      return;
+    }
+
+    const token = sessionStorage.getItem("jwt_token") || localStorage.getItem("jwt_token_backup");
+    if (!token) {
+      toast.error("Not authenticated");
+      return;
+    }
+
+    setIsUpdatingPassword(true);
+    try {
+      const response = await axios.put(
+        `${API_URL}/admin/users/${passwordTargetUser.id}/password`,
+        {
+          newPassword: passwordForm.newPassword,
+          confirmPassword: passwordForm.confirmPassword,
+        },
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      toast.success(response.data?.message || `Password updated for ${passwordTargetUser.name}`);
+      setIsPasswordModalOpen(false);
+      setPasswordTargetUser(null);
+      setPasswordForm({ newPassword: "", confirmPassword: "" });
+    } catch (error: any) {
+      console.error("Error updating user password:", error);
+      toast.error(error?.response?.data?.error || "Failed to update password");
+    } finally {
+      setIsUpdatingPassword(false);
+    }
+  };
+
+  const handleSaveSessionPolicy = async () => {
+    const token = sessionStorage.getItem("jwt_token") || localStorage.getItem("jwt_token_backup");
+    if (!token) return;
+
+    if (sessionPolicy.idleTimeoutSeconds < 10 || sessionPolicy.idleTimeoutSeconds > 86400) {
+      toast.error("Inactivity timeout must be between 10 and 86400 seconds");
+      return;
+    }
+    if (sessionPolicy.promptTimeoutSeconds < 5 || sessionPolicy.promptTimeoutSeconds > 600) {
+      toast.error("Confirmation countdown must be between 5 and 600 seconds");
+      return;
+    }
+
+    setIsSavingPolicy(true);
+    try {
+      const res = await axios.put(
+        `${API_URL}/admin/session-settings`,
+        sessionPolicy,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.data?.store) {
+        setStoreStatus(res.data.store);
+      }
+      toast.success("Session timeout policy saved and synced to all active users!");
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Failed to save session policy");
+    } finally {
+      setIsSavingPolicy(false);
+    }
+  };
+
+  const handleForceLogout = async (targetUser: User) => {
+    const token = sessionStorage.getItem("jwt_token") || localStorage.getItem("jwt_token_backup");
+    if (!token) return;
+
+    try {
+      await axios.post(
+        `${API_URL}/admin/users/${targetUser.id}/force-logout`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success(`${targetUser.name} has been logged out`);
+      fetchUsers();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Failed to force logout user");
+    }
   };
 
    const handleDeleteUser = async (user: User) => {
@@ -593,13 +766,136 @@ const ITDashboard = () => {
                 onClick={() => toast.info("Viewing admin list")}
               />
               <StatCard
-                title="Active Today"
+                title="Online / Idle Now"
                 value={activeToday.toString()}
                 icon={Monitor}
-                description="Users logged in today"
-                onClick={() => toast.info("Viewing today's activity")}
+                description="Live Redis active sessions"
+                onClick={() => toast.info("Viewing live session activity")}
               />
             </div>
+
+          <Card>
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Clock className="h-5 w-5" />
+                  Session Timeout &amp; Idle Auto-Logout Policy
+                </CardTitle>
+                <CardDescription>
+                  Configure inactivity timeout and the &quot;Are you there?&quot; response window for all users
+                </CardDescription>
+              </div>
+              <Badge
+                variant={storeStatus.connected ? "default" : "secondary"}
+                className="gap-1.5 self-start sm:self-center"
+              >
+                <Database className="h-3.5 w-3.5" />
+                {storeStatus.connected ? "Redis Connected" : "In-Memory Fallback (Redis Offline)"}
+              </Badge>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                <div className="space-y-1.5">
+                  <Label htmlFor="idle-timeout-sec">
+                    Inactivity Before Prompt (seconds)
+                  </Label>
+                  <Input
+                    id="idle-timeout-sec"
+                    type="number"
+                    min={10}
+                    max={86400}
+                    value={sessionPolicy.idleTimeoutSeconds}
+                    onChange={(e) =>
+                      setSessionPolicy((prev) => ({
+                        ...prev,
+                        idleTimeoutSeconds: Number(e.target.value) || 10,
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="prompt-timeout-sec">
+                    &quot;Are you there?&quot; Countdown (seconds)
+                  </Label>
+                  <Input
+                    id="prompt-timeout-sec"
+                    type="number"
+                    min={5}
+                    max={600}
+                    value={sessionPolicy.promptTimeoutSeconds}
+                    onChange={(e) =>
+                      setSessionPolicy((prev) => ({
+                        ...prev,
+                        promptTimeoutSeconds: Number(e.target.value) || 5,
+                      }))
+                    }
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    onClick={handleSaveSessionPolicy}
+                    disabled={isSavingPolicy}
+                    className="gap-2"
+                  >
+                    {isSavingPolicy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4" />
+                    )}
+                    Save Policy
+                  </Button>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span>Quick presets:</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() =>
+                    setSessionPolicy({ idleTimeoutSeconds: 15, promptTimeoutSeconds: 10 })
+                  }
+                >
+                  Test (15s idle / 10s prompt)
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() =>
+                    setSessionPolicy({ idleTimeoutSeconds: 300, promptTimeoutSeconds: 30 })
+                  }
+                >
+                  5 min / 30s
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() =>
+                    setSessionPolicy({ idleTimeoutSeconds: 900, promptTimeoutSeconds: 30 })
+                  }
+                >
+                  15 min / 30s
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() =>
+                    setSessionPolicy({ idleTimeoutSeconds: 1800, promptTimeoutSeconds: 60 })
+                  }
+                >
+                  30 min / 60s
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
@@ -625,6 +921,7 @@ const ITDashboard = () => {
                         <Button
                           variant="outline"
                           size="sm"
+                          title="Edit User"
                           onClick={() => handleEditUser(row.original)}
                         >
                           <Edit className="h-3 w-3" />
@@ -632,6 +929,26 @@ const ITDashboard = () => {
                         <Button
                           variant="outline"
                           size="sm"
+                          title="Change Password"
+                          onClick={() => handleOpenPasswordModal(row.original)}
+                        >
+                          <KeyRound className="h-3 w-3" />
+                        </Button>
+                        {row.original.liveStatus !== "offline" &&
+                          row.original.id !== currentUser?.id && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              title="Force Logout"
+                              onClick={() => handleForceLogout(row.original)}
+                            >
+                              <LogOut className="h-3 w-3 text-amber-600" />
+                            </Button>
+                          )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          title="Delete User"
                           onClick={() => handleDeleteUser(row.original)}
                         >
                           <Trash className="h-3 w-3" />
@@ -781,6 +1098,115 @@ const ITDashboard = () => {
                   </Button>
                   <Button onClick={handleSaveUser}>
                     {selectedUser ? "Update" : "Create"} User
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          <Dialog
+            open={isPasswordModalOpen}
+            onOpenChange={(open) => {
+              setIsPasswordModalOpen(open);
+              if (!open) {
+                setPasswordTargetUser(null);
+                setPasswordForm({ newPassword: "", confirmPassword: "" });
+              }
+            }}
+          >
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Change User Password</DialogTitle>
+                <DialogDescription>
+                  Set a new password for {passwordTargetUser?.name} ({passwordTargetUser?.email})
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                {passwordTargetUser && (
+                  <div className="flex items-center justify-between rounded-md border p-3 bg-muted/40">
+                    <div>
+                      <p className="text-sm font-medium">{passwordTargetUser.name}</p>
+                      <p className="text-xs text-muted-foreground">{passwordTargetUser.email}</p>
+                    </div>
+                    <Badge variant="outline">{passwordTargetUser.role}</Badge>
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  <Label htmlFor="admin-new-password">New Password</Label>
+                  <div className="relative">
+                    <Input
+                      id="admin-new-password"
+                      type={showNewPassword ? "text" : "password"}
+                      value={passwordForm.newPassword}
+                      onChange={(e) =>
+                        setPasswordForm((prev) => ({ ...prev, newPassword: e.target.value }))
+                      }
+                      placeholder="Minimum 6 characters"
+                      className="pr-10"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                      onClick={() => setShowNewPassword((v) => !v)}
+                    >
+                      {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="admin-confirm-password">Confirm Password</Label>
+                  <div className="relative">
+                    <Input
+                      id="admin-confirm-password"
+                      type={showConfirmPassword ? "text" : "password"}
+                      value={passwordForm.confirmPassword}
+                      onChange={(e) =>
+                        setPasswordForm((prev) => ({ ...prev, confirmPassword: e.target.value }))
+                      }
+                      placeholder="Re-enter new password"
+                      className="pr-10"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                      onClick={() => setShowConfirmPassword((v) => !v)}
+                    >
+                      {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </Button>
+                  </div>
+                  {passwordForm.confirmPassword &&
+                    passwordForm.newPassword !== passwordForm.confirmPassword && (
+                      <p className="text-xs text-destructive">Passwords do not match</p>
+                    )}
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsPasswordModalOpen(false)}
+                    disabled={isUpdatingPassword}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    onClick={handleAdminChangePassword}
+                    disabled={
+                      isUpdatingPassword ||
+                      passwordForm.newPassword.length < 6 ||
+                      passwordForm.newPassword !== passwordForm.confirmPassword
+                    }
+                  >
+                    {isUpdatingPassword ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Updating...
+                      </>
+                    ) : (
+                      "Update Password"
+                    )}
                   </Button>
                 </div>
               </div>

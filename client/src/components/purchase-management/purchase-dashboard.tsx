@@ -7,6 +7,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useUser } from "@/contexts/UserContext";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -414,6 +415,11 @@ export function PurchaseDashboard({ selectedUserId }: { selectedUserId?: string 
     fetchMaterialRequests();
     fetchVendor()
   }, [user,selectedUserId]);
+
+  useRealtimeEvent(["purchase-orders", "material-requests", "grn"], () => {
+    fetchPurchaseOrders();
+    fetchMaterialRequests();
+  });
 
   const [isRequestDialogOpen, setIsRequestDialogOpen] = useState(false);
   const [isEditRequestDialogOpen, setIsEditRequestDialogOpen] = useState(false);
@@ -1091,9 +1097,8 @@ export function PurchaseDashboard({ selectedUserId }: { selectedUserId?: string 
                   </TableHeader>
                   <TableBody>
                     {materialRequests.length > 0 ? (
-                      materialRequests.map((request) => (
-                        <React.Fragment key={request.id}>
-                          <TableRow>
+                      materialRequests.flatMap((request) => [
+                        <TableRow key={`${request.id}-row`}>
                             <TableCell>
                               <div className="flex items-center gap-2">
                                 <Button
@@ -1206,8 +1211,9 @@ export function PurchaseDashboard({ selectedUserId }: { selectedUserId?: string 
                                 </Button>
                               </div>
                             </TableCell>
-                          </TableRow>
+                          </TableRow>,
                           <TableRow
+                            key={`${request.id}-details`}
                             id={`request-${request.id}`}
                             style={{ display: "none" }}
                             className="bg-muted/50"
@@ -1285,9 +1291,8 @@ export function PurchaseDashboard({ selectedUserId }: { selectedUserId?: string 
                                 </div>
                               </div>
                             </TableCell>
-                          </TableRow>
-                        </React.Fragment>
-                      ))
+                          </TableRow>,
+                      ])
                     ) : (
                       <TableRow>
                         <TableCell colSpan={8} className="h-24 text-center">
@@ -1300,11 +1305,6 @@ export function PurchaseDashboard({ selectedUserId }: { selectedUserId?: string 
               </div>
             </CardContent>
           </Card>
-          <NewMaterialRequestModal
-            open={isRequestDialogOpen}
-            onOpenChange={setIsRequestDialogOpen}
-            onSave={handleNewMaterialRequestSave}
-          />{" "}
           <AlertDialog
             open={isDeleteRequestDialogOpen}
             onOpenChange={setIsDeleteRequestDialogOpen}
@@ -1405,9 +1405,8 @@ export function PurchaseDashboard({ selectedUserId }: { selectedUserId?: string 
                   </TableHeader>
                   <TableBody>
                     {filteredPurchaseOrders.length > 0 ? (
-                      filteredPurchaseOrders.map((order) => (
-                        <React.Fragment key={order.id}>
-                          <TableRow>
+                      filteredPurchaseOrders.flatMap((order) => [
+                        <TableRow key={`${order.id}-row`}>
                             <TableCell>
                               <div className="flex items-center gap-2">
                                 <Button
@@ -1465,8 +1464,9 @@ export function PurchaseDashboard({ selectedUserId }: { selectedUserId?: string 
                                 </Button>
                               </div>
                             </TableCell>
-                          </TableRow>
+                          </TableRow>,
                           <TableRow
+                            key={`${order.id}-details`}
                             id={`order-${order.id}`}
                             style={{ display: "none" }}
                             className="bg-muted/50"
@@ -1774,9 +1774,8 @@ export function PurchaseDashboard({ selectedUserId }: { selectedUserId?: string 
                                 </div>
                               </div>
                             </TableCell>
-                          </TableRow>
-                        </React.Fragment>
-                      ))
+                          </TableRow>,
+                      ])
                     ) : (
                       <TableRow>
                         <TableCell colSpan={7} className="h-24 text-center">

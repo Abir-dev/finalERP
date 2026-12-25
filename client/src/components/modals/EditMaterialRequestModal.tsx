@@ -211,13 +211,11 @@ export function EditMaterialRequestModal({
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
 
       // Prepare data with properly formatted dates
+      const { requiredBy: _ignoredRequiredBy, ...restFormData } = formData;
       const updateData = {
-        ...formData,
+        ...restFormData,
         transactionDate: formData.transactionDate
           ? new Date(formData.transactionDate + "T00:00:00.000Z").toISOString()
-          : undefined,
-        requiredBy: formData.requiredBy
-          ? new Date(formData.requiredBy + "T00:00:00.000Z").toISOString()
           : undefined,
       };
 
@@ -269,6 +267,9 @@ export function EditMaterialRequestModal({
       });
 
       onSave();
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       onOpenChange(false);
     } catch (error) {
       console.error("Error updating material request:", error);
@@ -283,13 +284,24 @@ export function EditMaterialRequestModal({
   };
 
   const handleCancel = () => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     onOpenChange(false);
   };
 
   if (!materialRequest) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Edit Material Request</DialogTitle>

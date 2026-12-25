@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import {
   Card,
   CardContent,
@@ -492,6 +493,10 @@ const DesignDashboardContent = () => {
       .then((res) => setProjects(res.data))
       .catch(() => {});
   }, [userID]);
+
+  useRealtimeEvent(["designs"], () => {
+    fetchDesigns();
+  });
 
   // Calculate design statistics whenever designs data changes
   useEffect(() => {

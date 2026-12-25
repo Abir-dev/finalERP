@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Bell,
   Building2,
   Calendar,
   ClipboardList,
@@ -241,6 +242,23 @@ export function AppSidebarMobile({ className }: AppSidebarMobileProps) {
         "client",
         "hr",
         "project"
+      ],
+    },
+    {
+      title: "Notifications",
+      url: "/notifications",
+      icon: Bell,
+      allowedRoles: [
+        "admin",
+        "md",
+        "client-manager",
+        "store",
+        "accounts",
+        "tender",
+        "client",
+        "hr",
+        "project",
+        "warehouse"
       ],
     },
     // {

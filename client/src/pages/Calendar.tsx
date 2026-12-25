@@ -6,6 +6,7 @@ import { AddEventModal } from "@/components/modals/AddEventModal";
 import { ViewEventsModal } from "@/components/modals/ViewEventsModal";
 import { useToast } from "@/components/ui/use-toast";
 import { useUser } from "@/contexts/UserContext";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import axios from "axios";
 const API_URL = import.meta.env.VITE_API_URL || "https://testboard-266r.onrender.com/api";
 
@@ -68,6 +69,12 @@ const Calendar = () => {
       fetchEvents();
     }
   }, [currentMonth, user?.id, isLoading]);
+
+  useRealtimeEvent(["events"], () => {
+    if (!isLoading && user?.id) {
+      fetchEvents();
+    }
+  });
   
   // Function to get days in month
   const getDaysInMonth = (date: Date) => {

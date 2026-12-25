@@ -1,6 +1,10 @@
 import express, { Express, Request, Response, NextFunction } from "express";
+import http from 'http';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { wsManager } from './websocket/wsServer';
+import { redisStore } from './config/redis';
+import { sessionService } from './services/sessionService';
 import authRoutes from './routes/auth';
 import adminRoutes from './routes/admin';
 import userRoutes from './routes/user';
@@ -108,7 +112,14 @@ app.use('/api/material-indane', materialIndaneRoutes);
 
 // Basic health check route
 app.get('/health', (req, res) => {
-  res.json({ status: 'ok' });
+  res.json({
+    status: 'ok',
+    redis: redisStore.getStatus(),
+    websocket: {
+      connections: wsManager.getConnectionCount(),
+      onlineUsers: wsManager.getOnlineUserIds().length,
+    },
+  });
 });
 
 // Error handling middleware
@@ -129,6 +140,12 @@ app.use((error: any, req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-app.listen(port, () => {
+const server = http.createServer(app);
+wsManager.init(server);
+sessionService.startMonitor();
+
+server.listen(port, () => {
   logger.info(`Server is running at http://localhost:${port}`);
 });
+
+export default app;

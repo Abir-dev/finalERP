@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import {
   Card,
   CardContent,
@@ -1176,6 +1177,12 @@ setInventory(response.data);
       setSelectedUserId("");
     }
   }, [user]);
+
+  useRealtimeEvent(["inventory", "material-transfers", "vehicles"], () => {
+    if (!userID) return;
+    fetchInventoryData();
+    fetchTransfersData();
+  });
 
   // Use effect to fetch data when targetUserId changes
   useEffect(() => {

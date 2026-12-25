@@ -105,6 +105,35 @@ export const validateUserUpdate = (
   }
 }
 
+export const validateAdminPasswordChange = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { newPassword, confirmPassword } = req.body;
+
+    if (!newPassword || typeof newPassword !== 'string') {
+      res.status(400).json({ error: 'New password is required' });
+      return;
+    }
+
+    if (newPassword.length < 6) {
+      res.status(400).json({ error: 'New password must be at least 6 characters long' });
+      return;
+    }
+
+    if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+      res.status(400).json({ error: 'Passwords do not match' });
+      return;
+    }
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const validateProject = [
   body('name').isString().notEmpty(),
   body('clientId').isString().notEmpty(),

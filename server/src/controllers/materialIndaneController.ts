@@ -3,6 +3,7 @@ import prisma from '../config/prisma';
 import logger from '../logger/logger';
 import { uploadFile, uploadImage, deleteFile, extractKeyFromUrl } from '../utils/s3';
 import { S3_FOLDERS } from '../utils/s3';
+import { emitEntityUpdate, notifyRoles, notifyUser } from '../websocket/realtimeEvents';
 
 export const materialIndaneController = {
     // Create Material Indane
@@ -71,6 +72,20 @@ export const materialIndaneController = {
             });
 
             logger.info(`Material Indane created: ${indane.id} by user: ${userId}`);
+
+            emitEntityUpdate('material-indane', 'created', {
+                entityId: indane.id,
+                data: indane,
+                actorId: userId,
+            });
+
+            await notifyRoles(
+                ['accounts', 'store', 'admin', 'md'],
+                'material',
+                `New Material Indane (${indane.orderSlipNo}) created for site "${indane.site}".`,
+                userId
+            );
+
             res.status(201).json(indane);
         } catch (error) {
             logger.error("Error creating Material Indane:", error);
@@ -346,6 +361,13 @@ export const materialIndaneController = {
             });
 
             logger.info(`Material Indane updated: ${indaneId} by user: ${userId}`);
+
+            emitEntityUpdate('material-indane', 'updated', {
+                entityId: indane.id,
+                data: indane,
+                actorId: userId,
+            });
+
             res.json(indane);
         } catch (error) {
             logger.error("Error updating Material Indane:", error);
@@ -383,6 +405,12 @@ export const materialIndaneController = {
             });
 
             logger.info(`Material Indane deleted: ${indaneId} by user: ${userId}`);
+
+            emitEntityUpdate('material-indane', 'deleted', {
+                entityId: indaneId,
+                actorId: userId,
+            });
+
             res.status(204).send();
         } catch (error) {
             logger.error("Error deleting Material Indane:", error);
@@ -799,6 +827,19 @@ export const materialIndaneController = {
             });
 
             logger.info(`Material Indane ${indaneId} approved by user ${userId}`);
+
+            emitEntityUpdate('material-indane', 'approved', {
+                entityId: indane.id,
+                data: indane,
+                actorId: userId,
+            });
+
+            await notifyUser(
+                indane.createdById,
+                'material',
+                `Your Material Indane (${indane.orderSlipNo}) has been approved.`
+            );
+
             res.json(indane);
         } catch (error) {
             logger.error("Error approving Material Indane:", error);
@@ -847,6 +888,19 @@ export const materialIndaneController = {
             });
 
             logger.info(`Material Indane ${indaneId} rejected by user ${userId}`);
+
+            emitEntityUpdate('material-indane', 'rejected', {
+                entityId: indane.id,
+                data: indane,
+                actorId: userId,
+            });
+
+            await notifyUser(
+                indane.createdById,
+                'material',
+                `Your Material Indane (${indane.orderSlipNo}) has been rejected.`
+            );
+
             res.json(indane);
         } catch (error) {
             logger.error("Error rejecting Material Indane:", error);
@@ -952,6 +1006,19 @@ export const materialIndaneController = {
             });
 
             logger.info(`Material Indane ${indaneId} status reverted to PENDING by user ${userId}`);
+
+            emitEntityUpdate('material-indane', 'status_changed', {
+                entityId: indane.id,
+                data: indane,
+                actorId: userId,
+            });
+
+            await notifyUser(
+                indane.createdById,
+                'material',
+                `Your Material Indane (${indane.orderSlipNo}) status was reverted to PENDING.`
+            );
+
             res.json(indane);
         } catch (error) {
             logger.error("Error undoing Material Indane status:", error);

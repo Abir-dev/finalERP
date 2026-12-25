@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
+import { emitEntityUpdate, notifyRoles } from '../websocket/realtimeEvents';
 
 export const progressReportController = {
   // DPR CRUD Operations
@@ -129,6 +130,17 @@ export const progressReportController = {
       });
 
       logger.info(`DPR created successfully with ID: ${dpr.id} by user: ${userId}`);
+      emitEntityUpdate('progress-reports', 'created', {
+        entityId: dpr.id,
+        data: dpr,
+        actorId: userId,
+      });
+      await notifyRoles(
+        ['md', 'admin', 'project'],
+        'project',
+        `New Daily Progress Report (${dpr.dprNo}) submitted for ${dpr.projectName}.`,
+        userId
+      );
       res.status(201).json(dpr);
     } catch (error) {
       logger.error("Error creating DPR:", error);
@@ -982,6 +994,17 @@ export const progressReportController = {
       });
 
       logger.info(`WPR created successfully with ID: ${wpr.id} by user: ${userId}`);
+      emitEntityUpdate('progress-reports', 'created', {
+        entityId: wpr.id,
+        data: wpr,
+        actorId: userId,
+      });
+      await notifyRoles(
+        ['md', 'admin', 'project'],
+        'project',
+        `New Weekly Progress Report submitted.`,
+        userId
+      );
       res.status(201).json({
         ...wpr,
         manpower: manpower || [],

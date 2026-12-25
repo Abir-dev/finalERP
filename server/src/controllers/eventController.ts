@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import logger from '../logger/logger';
+import { emitEntityUpdate } from '../websocket/realtimeEvents';
 
 export const eventController = {
   async createEvent(req: Request, res: Response) {
@@ -26,6 +27,12 @@ export const eventController = {
         }
       });
       
+      emitEntityUpdate('events', 'created', {
+        entityId: event.id,
+        data: event,
+        actorId: user.id,
+      });
+
       res.status(201).json(event);
     } catch (error) {
       logger.error("Error creating event:", error);
@@ -149,6 +156,12 @@ export const eventController = {
         }
       });
       
+      emitEntityUpdate('events', 'updated', {
+        entityId: updatedEvent.id,
+        data: updatedEvent,
+        actorId: user.id,
+      });
+
       res.json(updatedEvent);
     } catch (error) {
       logger.error("Error updating event:", error);
@@ -179,6 +192,11 @@ export const eventController = {
 
       await prisma.event.delete({
         where: { id: req.params.id }
+      });
+
+      emitEntityUpdate('events', 'deleted', {
+        entityId: req.params.id,
+        actorId: user.id,
       });
       
       res.status(204).send();

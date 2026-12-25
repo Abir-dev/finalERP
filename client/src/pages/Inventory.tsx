@@ -91,6 +91,7 @@ import { saveAs } from "file-saver";
 import axios from "axios";
 import type { InventoryItem as InventoryItemType } from "@/types/dummy-data-types";
 import { useUser } from "@/contexts/UserContext";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import { useUserFilter } from "@/contexts/UserFilterContext";
 import { UserFilterComponent } from "@/components/UserFilterComponent";
 import { PageUserFilterProvider } from "@/components/PageUserFilterProvider";
@@ -1728,6 +1729,16 @@ const InventoryContent = () => {
             fetchTransfersForApproval();
         }
     }, [userID]);
+
+    useRealtimeEvent(
+        ["inventory", "material-transfers", "material-indane", "material-requests", "warehouse"],
+        () => {
+            if (!userID) return;
+            fetchInventoryData();
+            fetchMaterialIndents();
+            fetchTransfersForApproval();
+        }
+    );
 
     // Populate form when editing a material indent
     useEffect(() => {

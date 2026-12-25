@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useRealtimeEvent } from "@/contexts/WebSocketContext";
 import {
   Card,
   CardContent,
@@ -207,6 +208,12 @@ const TenderManagementContent = () => {
     fetchTenders();
     }
   }, [userID]);
+
+  useRealtimeEvent(["tenders", "bids"], () => {
+    if (userID) {
+      fetchTenders();
+    }
+  });
 
   function handleExport() {
     const tendersSheet = utils.json_to_sheet(
